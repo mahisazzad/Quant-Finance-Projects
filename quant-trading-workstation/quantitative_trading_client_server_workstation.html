@@ -1,0 +1,1302 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quant Engine | Client-Server Trading System</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js for real-time visualization -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        darkbg: '#0B0F17',
+                        cardbg: '#111827',
+                        cardborder: '#1F2937',
+                        bidgreen: '#065F46',
+                        bidlight: '#10B981',
+                        askred: '#991B1B',
+                        asklight: '#EF4444',
+                        accentblue: '#3B82F6',
+                        accentcyan: '#06B6D4'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: #0B0F17;
+            color: #F3F4F6;
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #111827;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #374151;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #4B5563;
+        }
+        /* Price tick animation */
+        @keyframes flashGreen {
+            0% { background-color: rgba(16, 185, 129, 0.4); }
+            100% { background-color: transparent; }
+        }
+        @keyframes flashRed {
+            0% { background-color: rgba(239, 68, 68, 0.4); }
+            100% { background-color: transparent; }
+        }
+        .flash-up { animation: flashGreen 0.6s ease-out; }
+        .flash-down { animation: flashRed 0.6s ease-out; }
+    </style>
+</head>
+<body class="bg-darkbg text-gray-100 min-h-screen flex flex-col font-sans">
+
+    <!-- Top Header Bar -->
+    <header class="bg-cardbg border-b border-cardborder px-4 py-3 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-50">
+        <div class="flex items-center space-x-3">
+            <div class="p-2 bg-blue-600/20 text-blue-400 rounded-lg border border-blue-500/30">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-lg font-bold tracking-tight text-white flex items-center gap-2">
+                    QUANT-ENGINE <span class="text-xs px-2 py-0.5 rounded bg-cyan-900/60 text-cyan-300 border border-cyan-700/50">v2.4 LTS</span>
+                </h1>
+                <p class="text-xs text-gray-400">High-Frequency Client-Server Trading Platform Simulator</p>
+            </div>
+        </div>
+
+        <!-- Dynamic Controls & System State -->
+        <div class="flex items-center space-x-4">
+            <!-- Engine Status Badge -->
+            <div class="flex items-center space-x-2 bg-gray-800/80 px-3 py-1.5 rounded-md border border-gray-700">
+                <span id="server-status-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span id="server-status-text" class="text-xs font-semibold text-emerald-400">SERVER MATCHING ENGINE: ONLINE</span>
+            </div>
+
+            <!-- Latency Metric -->
+            <div class="hidden sm:flex flex-col text-right">
+                <span class="text-[10px] uppercase text-gray-400 tracking-wider">Gateway Latency</span>
+                <span id="latency-val" class="text-xs font-mono font-bold text-cyan-400">124 μs</span>
+            </div>
+
+            <!-- Simulation Controller Buttons -->
+            <div class="flex items-center space-x-2 bg-gray-900 p-1 rounded-lg border border-gray-800">
+                <button id="btn-toggle-sim" onclick="toggleSimulation()" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs font-semibold transition flex items-center gap-1">
+                    <svg id="sim-play-icon" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path d="M4 4l12 6-12 6V4z"/></svg>
+                    <span id="sim-btn-text">Pause Simulation</span>
+                </button>
+                <select id="sim-speed" onchange="setSimSpeed(this.value)" class="bg-gray-800 text-xs text-gray-300 rounded px-2 py-1.5 border border-gray-700 focus:outline-none focus:border-cyan-500">
+                    <option value="1000">Speed: 1x</option>
+                    <option value="500" selected>Speed: 2x</option>
+                    <option value="200">Speed: 5x</option>
+                    <option value="50">Speed: 20x (HFT Mode)</option>
+                </select>
+                <button onclick="resetSimulation()" class="px-2.5 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded text-xs transition" title="Reset Simulation">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <div class="bg-cardbg/60 border-b border-cardborder px-4 py-2 flex space-x-2 text-sm overflow-x-auto">
+        <button id="tab-btn-terminal" onclick="switchTab('terminal')" class="px-4 py-1.5 rounded-md font-medium text-xs sm:text-sm bg-blue-600 text-white shadow-sm transition flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+            Live Workstation & L2 Order Book
+        </button>
+        <button id="tab-btn-architecture" onclick="switchTab('architecture')" class="px-4 py-1.5 rounded-md font-medium text-xs sm:text-sm text-gray-400 hover:text-white hover:bg-gray-800 transition flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+            Client-Server Architecture Diagram
+        </button>
+        <button id="tab-btn-strategies" onclick="switchTab('strategies')" class="px-4 py-1.5 rounded-md font-medium text-xs sm:text-sm text-gray-400 hover:text-white hover:bg-gray-800 transition flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
+            Quant Algo Trading Clients
+        </button>
+        <button id="tab-btn-code" onclick="switchTab('code')" class="px-4 py-1.5 rounded-md font-medium text-xs sm:text-sm text-gray-400 hover:text-white hover:bg-gray-800 transition flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/></svg>
+            Python & C++ Backend Blueprints
+        </button>
+    </div>
+
+    <!-- MAIN CONTENT VIEWPORTS -->
+    <main class="flex-1 p-3 sm:p-5 overflow-y-auto max-w-[1700px] w-full mx-auto">
+
+        <!-- TAB 1: TERMINAL / WORKSTATION -->
+        <div id="view-terminal" class="space-y-4">
+            
+            <!-- Key Metric Quick Bar -->
+            <div class="grid grid-cols-2 md:grid-cols-6 gap-3">
+                <div class="bg-cardbg p-3 rounded-xl border border-cardborder shadow-sm">
+                    <span class="text-[11px] text-gray-400 uppercase font-semibold">Asset Pair</span>
+                    <div class="text-base font-bold text-white mt-0.5">BTC/USD-PERP</div>
+                </div>
+                <div class="bg-cardbg p-3 rounded-xl border border-cardborder shadow-sm">
+                    <span class="text-[11px] text-gray-400 uppercase font-semibold">Mid Price</span>
+                    <div id="mid-price-display" class="text-base font-mono font-bold text-cyan-400 mt-0.5">$65,240.00</div>
+                </div>
+                <div class="bg-cardbg p-3 rounded-xl border border-cardborder shadow-sm">
+                    <span class="text-[11px] text-gray-400 uppercase font-semibold">Spread / BBO</span>
+                    <div id="spread-display" class="text-xs font-mono font-bold text-gray-200 mt-1">$0.50 (0.0008%)</div>
+                </div>
+                <div class="bg-cardbg p-3 rounded-xl border border-cardborder shadow-sm">
+                    <span class="text-[11px] text-gray-400 uppercase font-semibold">Client Net Position</span>
+                    <div id="client-pos-display" class="text-base font-mono font-bold text-gray-200 mt-0.5">0.00 BTC</div>
+                </div>
+                <div class="bg-cardbg p-3 rounded-xl border border-cardborder shadow-sm">
+                    <span class="text-[11px] text-gray-400 uppercase font-semibold">Strategy Realized PnL</span>
+                    <div id="client-pnl-display" class="text-base font-mono font-bold text-emerald-400 mt-0.5">+$0.00</div>
+                </div>
+                <div class="bg-cardbg p-3 rounded-xl border border-cardborder shadow-sm">
+                    <span class="text-[11px] text-gray-400 uppercase font-semibold">Orders Executed</span>
+                    <div id="order-count-display" class="text-base font-mono font-bold text-indigo-400 mt-0.5">0 Trades</div>
+                </div>
+            </div>
+
+            <!-- Grid: Charts, Order Book, Trading Interface -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+                <!-- Left Section: Real-Time Charts & Algo Strategy Dashboard (7 Cols) -->
+                <div class="lg:col-span-7 space-y-4">
+                    <!-- Price Chart Card -->
+                    <div class="bg-cardbg p-4 rounded-xl border border-cardborder shadow-sm flex flex-col h-[320px]">
+                        <div class="flex items-center justify-between mb-2">
+                            <h2 class="text-xs font-bold uppercase tracking-wider text-gray-300 flex items-center gap-2">
+                                <span class="w-2 h-2 rounded-full bg-cyan-400"></span> Real-time Market Feed & Execution Fills
+                            </h2>
+                            <div class="flex items-center gap-2 text-xs text-gray-400 font-mono">
+                                <span class="flex items-center gap-1"><span class="w-2.5 h-0.5 bg-cyan-400"></span> Mid Price</span>
+                                <span class="flex items-center gap-1"><span class="w-2.5 h-0.5 bg-emerald-400"></span> VWAP</span>
+                            </div>
+                        </div>
+                        <div class="flex-1 relative w-full h-full">
+                            <canvas id="marketChart"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- Client Strategy Control Box -->
+                    <div class="bg-cardbg p-4 rounded-xl border border-cardborder shadow-sm space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h2 class="text-xs font-bold uppercase tracking-wider text-gray-300 flex items-center gap-2">
+                                <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                                Automated Client Quant Algo Dispatcher
+                            </h2>
+                            <span id="algo-status-pill" class="text-[10px] px-2 py-0.5 rounded-full bg-gray-800 text-gray-400 border border-gray-700">Algo: Idle</span>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                            <button onclick="activateAlgo('MARKET_MAKER')" id="algo-btn-mm" class="p-2.5 bg-gray-800/80 hover:bg-gray-700 border border-gray-700 rounded-lg text-left transition text-xs group">
+                                <div class="font-semibold text-gray-200 group-hover:text-cyan-300">Market Maker</div>
+                                <div class="text-[10px] text-gray-400 mt-0.5">Dual-sided spread posting</div>
+                            </button>
+                            <button onclick="activateAlgo('MOMENTUM')" id="algo-btn-mom" class="p-2.5 bg-gray-800/80 hover:bg-gray-700 border border-gray-700 rounded-lg text-left transition text-xs group">
+                                <div class="font-semibold text-gray-200 group-hover:text-cyan-300">SMA Momentum</div>
+                                <div class="text-[10px] text-gray-400 mt-0.5">Moving average crossover</div>
+                            </button>
+                            <button onclick="activateAlgo('MEAN_REVERSION')" id="algo-btn-mr" class="p-2.5 bg-gray-800/80 hover:bg-gray-700 border border-gray-700 rounded-lg text-left transition text-xs group">
+                                <div class="font-semibold text-gray-200 group-hover:text-cyan-300">Mean Reversion</div>
+                                <div class="text-[10px] text-gray-400 mt-0.5">Bollinger Band Stat-Arb</div>
+                            </button>
+                            <button onclick="activateAlgo('VWAP_SLICER')" id="algo-btn-vwap" class="p-2.5 bg-gray-800/80 hover:bg-gray-700 border border-gray-700 rounded-lg text-left transition text-xs group">
+                                <div class="font-semibold text-gray-200 group-hover:text-cyan-300">VWAP Execution</div>
+                                <div class="text-[10px] text-gray-400 mt-0.5">Parent order TWAP/VWAP slice</div>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Section: Level-2 Order Book & Manual Order Client (5 Cols) -->
+                <div class="lg:col-span-5 space-y-4">
+                    
+                    <!-- L2 Order Book Card -->
+                    <div class="bg-cardbg p-4 rounded-xl border border-cardborder shadow-sm">
+                        <div class="flex items-center justify-between mb-3 border-b border-cardborder pb-2">
+                            <h2 class="text-xs font-bold uppercase tracking-wider text-gray-300 flex items-center gap-2">
+                                <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
+                                Server Matching Engine L2 Order Book Depth
+                            </h2>
+                            <span class="text-[10px] text-gray-400 font-mono">Depth: Top 6 Levels</span>
+                        </div>
+
+                        <!-- Order Book Column Headers -->
+                        <div class="grid grid-cols-3 text-[11px] font-semibold uppercase text-gray-400 px-2 py-1 bg-gray-900/60 rounded mb-1">
+                            <span>Price (USD)</span>
+                            <span class="text-right">Size (BTC)</span>
+                            <span class="text-right">Total Depth</span>
+                        </div>
+
+                        <!-- ASKS (Red) - Highest to Lowest -->
+                        <div id="orderbook-asks" class="space-y-0.5 font-mono text-xs">
+                            <!-- Injected dynamically via JS -->
+                        </div>
+
+                        <!-- Spread / Mid Divider -->
+                        <div class="my-2 py-1 px-3 bg-gray-900/90 rounded border border-gray-800 flex justify-between items-center text-xs">
+                            <span class="text-gray-400 font-medium">BBO Spread</span>
+                            <span id="l2-spread-val" class="font-mono font-bold text-yellow-400">$0.50</span>
+                            <span id="l2-mid-val" class="font-mono text-cyan-400">$65,240.00</span>
+                        </div>
+
+                        <!-- BIDS (Green) - Highest to Lowest -->
+                        <div id="orderbook-bids" class="space-y-0.5 font-mono text-xs">
+                            <!-- Injected dynamically via JS -->
+                        </div>
+                    </div>
+
+                    <!-- Client Manual Order Entry -->
+                    <div class="bg-cardbg p-4 rounded-xl border border-cardborder shadow-sm">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-gray-300 mb-3 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/></svg>
+                            Client Gateway Order Ticket
+                        </h2>
+
+                        <form id="order-form" onsubmit="handleManualOrder(event)" class="space-y-3">
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label class="block text-[11px] font-medium text-gray-400 mb-1">Order Type</label>
+                                    <select id="order-type" onchange="toggleLimitPriceInput()" class="w-full bg-gray-900 text-xs text-gray-200 border border-gray-700 rounded-lg p-2 focus:ring-1 focus:ring-cyan-500">
+                                        <option value="LIMIT">LIMIT ORDER</option>
+                                        <option value="MARKET">MARKET ORDER</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-medium text-gray-400 mb-1">Quantity (BTC)</label>
+                                    <input type="number" id="order-qty" step="0.1" min="0.1" max="10" value="1.0" class="w-full bg-gray-900 text-xs text-gray-200 border border-gray-700 rounded-lg p-2 font-mono focus:ring-1 focus:ring-cyan-500" required>
+                                </div>
+                            </div>
+
+                            <div id="price-input-container">
+                                <label class="block text-[11px] font-medium text-gray-400 mb-1">Limit Price (USD)</label>
+                                <input type="number" id="order-price" step="0.5" value="65240.00" class="w-full bg-gray-900 text-xs text-gray-200 border border-gray-700 rounded-lg p-2 font-mono focus:ring-1 focus:ring-cyan-500">
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-2 pt-1">
+                                <button type="submit" onclick="setOrderSide('BUY')" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 px-3 rounded-lg text-xs transition shadow-lg shadow-emerald-900/30 flex items-center justify-center gap-1">
+                                    BUY / LONG
+                                </button>
+                                <button type="submit" onclick="setOrderSide('SELL')" class="w-full bg-rose-600 hover:bg-rose-500 text-white font-bold py-2 px-3 rounded-lg text-xs transition shadow-lg shadow-rose-900/30 flex items-center justify-center gap-1">
+                                    SELL / SHORT
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- Bottom Grid: Live Trade Stream & Order Execution Audit Log -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <!-- Trade Execution Stream -->
+                <div class="bg-cardbg p-4 rounded-xl border border-cardborder shadow-sm flex flex-col h-[240px]">
+                    <div class="flex items-center justify-between mb-2">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-gray-300">
+                            Matching Engine Execution Stream (Public Tape)
+                        </h3>
+                        <span class="text-[10px] text-gray-400 font-mono">TCP Broadcast Feed</span>
+                    </div>
+                    <div id="trade-feed" class="flex-1 overflow-y-auto space-y-1 font-mono text-xs pr-1">
+                        <!-- Dynamically filled -->
+                    </div>
+                </div>
+
+                <!-- Client Gateway FIX/JSON Request Log -->
+                <div class="bg-cardbg p-4 rounded-xl border border-cardborder shadow-sm flex flex-col h-[240px]">
+                    <div class="flex items-center justify-between mb-2">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-gray-300">
+                            Client Gateway Protocol Audit Log
+                        </h3>
+                        <span class="text-[10px] text-gray-400 font-mono">FIX 4.2 / JSON RPC</span>
+                    </div>
+                    <div id="protocol-log" class="flex-1 overflow-y-auto space-y-1 font-mono text-[11px] text-gray-400 pr-1">
+                        <!-- Dynamically filled -->
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- TAB 2: SYSTEM ARCHITECTURE DIAGRAM -->
+        <div id="view-architecture" class="hidden space-y-6">
+            <div class="bg-cardbg p-6 rounded-xl border border-cardborder space-y-4">
+                <div class="border-b border-cardborder pb-3">
+                    <h2 class="text-lg font-bold text-white">Client-Server Low Latency Architecture Design</h2>
+                    <p class="text-xs text-gray-400 mt-1">
+                        An institutional Quantitative Trading System separates concerns into distinct decoupled modules connected via high-speed IPC (Inter-Process Communication), WebSockets, or ZeroMQ.
+                    </p>
+                </div>
+
+                <!-- Interactive Architecture Diagram -->
+                <div class="grid grid-cols-1 lg:grid-cols-4 gap-4 my-6">
+                    <!-- Component 1: Quant Strategy Client -->
+                    <div class="bg-gray-900 p-4 rounded-xl border border-blue-500/40 relative group hover:border-blue-400 transition">
+                        <div class="absolute -top-3 left-4 bg-blue-600 text-[10px] font-bold px-2 py-0.5 rounded text-white">
+                            CLIENT SIDE
+                        </div>
+                        <h3 class="text-sm font-bold text-blue-300 mt-1 mb-2">1. Quantitative Strategy Client</h3>
+                        <ul class="text-xs text-gray-300 space-y-1.5 list-disc list-inside">
+                            <li>Signals & Alpha Models (SMA, Stat-Arb)</li>
+                            <li>Order State Management (OMS)</li>
+                            <li>Submits REST / FIX Order Messages</li>
+                            <li>Listens to Market Data Websocket</li>
+                        </ul>
+                    </div>
+
+                    <!-- Component 2: API Gateway & Risk Engine -->
+                    <div class="bg-gray-900 p-4 rounded-xl border border-yellow-500/40 relative group hover:border-yellow-400 transition">
+                        <div class="absolute -top-3 left-4 bg-yellow-600 text-[10px] font-bold px-2 py-0.5 rounded text-white">
+                            SERVER GATEWAY
+                        </div>
+                        <h3 class="text-sm font-bold text-yellow-300 mt-1 mb-2">2. Pre-Trade Risk Engine</h3>
+                        <ul class="text-xs text-gray-300 space-y-1.5 list-disc list-inside">
+                            <li>Authentication & Rate Limiting</li>
+                            <li>Max Order Size & Fat-Finger Check</li>
+                            <li>Price Collar Validation (&plusmn;5% Mid)</li>
+                            <li>Credit & Capital Margin Sanity</li>
+                        </ul>
+                    </div>
+
+                    <!-- Component 3: Matching Engine -->
+                    <div class="bg-gray-900 p-4 rounded-xl border border-emerald-500/40 relative group hover:border-emerald-400 transition">
+                        <div class="absolute -top-3 left-4 bg-emerald-600 text-[10px] font-bold px-2 py-0.5 rounded text-white">
+                            SERVER CORE
+                        </div>
+                        <h3 class="text-sm font-bold text-emerald-300 mt-1 mb-2">3. Price-Time Matching Engine</h3>
+                        <ul class="text-xs text-gray-300 space-y-1.5 list-disc list-inside">
+                            <li>L2/L3 Limit Order Book (C++ std::map / B-Trees)</li>
+                            <li>Price-Time Priority (FIFO Execution)</li>
+                            <li>Sub-microsecond deterministic matching</li>
+                            <li>Generates Execution Reports</li>
+                        </ul>
+                    </div>
+
+                    <!-- Component 4: Market Data Publisher -->
+                    <div class="bg-gray-900 p-4 rounded-xl border border-purple-500/40 relative group hover:border-purple-400 transition">
+                        <div class="absolute -top-3 left-4 bg-purple-600 text-[10px] font-bold px-2 py-0.5 rounded text-white">
+                            SERVER BROADCAST
+                        </div>
+                        <h3 class="text-sm font-bold text-purple-300 mt-1 mb-2">4. Market Data Engine</h3>
+                        <ul class="text-xs text-gray-300 space-y-1.5 list-disc list-inside">
+                            <li>Multicast / WebSocket Ticker Stream</li>
+                            <li>Incremental L2 Book Updates</li>
+                            <li>Trades Tape / Fill Broadcast</li>
+                            <li>VWAP & Candle Generator</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Deep Dive Tech Stack Explanation -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                    <div class="bg-gray-900/60 p-4 rounded-xl border border-gray-800">
+                        <h4 class="text-xs font-bold text-cyan-400 uppercase tracking-wider mb-2">Data Flow Sequence</h4>
+                        <ol class="text-xs text-gray-300 space-y-2 list-decimal list-inside">
+                            <li><strong class="text-white">Client Signal:</strong> Algorithmic strategy generates a BUY signal based on SMA technical crossover.</li>
+                            <li><strong class="text-white">Order Packaging:</strong> Order object created (`NewOrderSingle`: `symbol`, `side`, `price`, `qty`).</li>
+                            <li><strong class="text-white">Network Transit:</strong> Transmitted via TCP Socket using binary or FIX protocol.</li>
+                            <li><strong class="text-white">Server Verification:</strong> Gateway performs sub-millisecond risk checks (e.g. position limit checks).</li>
+                            <li><strong class="text-white">Book Crossing:</strong> Matching engine scans opposing order stack (Asks) and executes matching trade or queues order.</li>
+                            <li><strong class="text-white">Execution Report:</strong> Server dispatches `ExecutionReport` back to client & updates public market feed.</li>
+                        </ol>
+                    </div>
+
+                    <div class="bg-gray-900/60 p-4 rounded-xl border border-gray-800">
+                        <h4 class="text-xs font-bold text-cyan-400 uppercase tracking-wider mb-2">Key High-Frequency Engineering Concepts</h4>
+                        <ul class="text-xs text-gray-300 space-y-2 list-disc list-inside">
+                            <li><strong class="text-white">Price-Time Priority:</strong> Orders placed earlier at a better price are executed first.</li>
+                            <li><strong class="text-white">Zero-Copy Memory:</strong> In C++, ring buffers and object pools are used to avoid dynamic heap allocation (`new`/`delete`) during critical path trade execution.</li>
+                            <li><strong class="text-white">Lock-Free Queues:</strong> Single-Producer Single-Consumer (SPSC) ring buffers handle ultra-fast thread communication between Gateway and Engine.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 3: QUANT STRATEGIES & BACKTESTER -->
+        <div id="view-strategies" class="hidden space-y-6">
+            <div class="bg-cardbg p-6 rounded-xl border border-cardborder space-y-4">
+                <div class="border-b border-cardborder pb-3">
+                    <h2 class="text-lg font-bold text-white">Quantitative Strategy Engine Configurations</h2>
+                    <p class="text-xs text-gray-400 mt-1">
+                        Explore and configure automated client algorithms that submit orders directly to the matching engine server.
+                    </p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    
+                    <!-- Strategy Card 1 -->
+                    <div class="bg-gray-900 p-4 rounded-xl border border-gray-800 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-sm font-bold text-cyan-300">1. High-Frequency Market Maker (MM)</h3>
+                            <span class="text-[10px] bg-cyan-900/50 text-cyan-300 px-2 py-0.5 rounded border border-cyan-800">Liquidity Provider</span>
+                        </div>
+                        <p class="text-xs text-gray-400">
+                            Continuously posts two-sided limit quotes (Buy & Sell) around the current mid-price. Earns the bid-ask spread while managing inventory skew risk.
+                        </p>
+                        <div class="bg-darkbg p-3 rounded-lg text-xs font-mono text-gray-300 space-y-1">
+                            <div>Bid Price = Mid_Price - (Half_Spread + Inventory_Skew)</div>
+                            <div>Ask Price = Mid_Price + (Half_Spread - Inventory_Skew)</div>
+                        </div>
+                    </div>
+
+                    <!-- Strategy Card 2 -->
+                    <div class="bg-gray-900 p-4 rounded-xl border border-gray-800 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-sm font-bold text-emerald-300">2. SMA Trend Momentum Follower</h3>
+                            <span class="text-[10px] bg-emerald-900/50 text-emerald-300 px-2 py-0.5 rounded border border-emerald-800">Directional Alpha</span>
+                        </div>
+                        <p class="text-xs text-gray-400">
+                            Tracks short-term and long-term Simple Moving Averages. Emits aggressive Market Buy orders when short SMA crosses above long SMA, and Sell orders when crossing below.
+                        </p>
+                        <div class="bg-darkbg p-3 rounded-lg text-xs font-mono text-gray-300 space-y-1">
+                            <div>Fast SMA: 5 ticks | Slow SMA: 15 ticks</div>
+                            <div>Signal: CrossOver(Fast_SMA, Slow_SMA)</div>
+                        </div>
+                    </div>
+
+                    <!-- Strategy Card 3 -->
+                    <div class="bg-gray-900 p-4 rounded-xl border border-gray-800 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-sm font-bold text-purple-300">3. Statistical Arbitrage Mean Reversion</h3>
+                            <span class="text-[10px] bg-purple-900/50 text-purple-300 px-2 py-0.5 rounded border border-purple-800">Mean Reverting</span>
+                        </div>
+                        <p class="text-xs text-gray-400">
+                            Calculates Z-score deviation from rolling moving average. Buys when price is standard deviation over-sold, sells when over-bought.
+                        </p>
+                        <div class="bg-darkbg p-3 rounded-lg text-xs font-mono text-gray-300 space-y-1">
+                            <div>Z_Score = (Current_Price - Rolling_Mean) / StdDev</div>
+                            <div>Entry Condition: |Z_Score| > 1.8</div>
+                        </div>
+                    </div>
+
+                    <!-- Strategy Card 4 -->
+                    <div class="bg-gray-900 p-4 rounded-xl border border-gray-800 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-sm font-bold text-amber-300">4. VWAP Parent Order Slicer</h3>
+                            <span class="text-[10px] bg-amber-900/50 text-amber-300 px-2 py-0.5 rounded border border-amber-800">Execution Algo</span>
+                        </div>
+                        <p class="text-xs text-gray-400">
+                            Executes large institutional orders by breaking them down into small child limit orders over time, minimizing market impact and targeting volume-weighted average price.
+                        </p>
+                        <div class="bg-darkbg p-3 rounded-lg text-xs font-mono text-gray-300 space-y-1">
+                            <div>Parent Size: 100 BTC</div>
+                            <div>Child Order Interval: Every 5 Ticks</div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 4: CODE BLUEPRINTS -->
+        <div id="view-code" class="hidden space-y-6">
+            <div class="bg-cardbg p-6 rounded-xl border border-cardborder space-y-4">
+                <div class="border-b border-cardborder pb-3 flex items-center justify-between">
+                    <div>
+                        <h2 class="text-lg font-bold text-white">Full-Stack Backend Implementation Blueprints</h2>
+                        <p class="text-xs text-gray-400 mt-1">
+                            Ready-to-run reference implementations in Python (asyncio socket client/server) and C++ (high performance matching engine orderbook).
+                        </p>
+                    </div>
+                    <div class="flex space-x-2">
+                        <button onclick="showCodeLang('python')" id="code-btn-py" class="px-3 py-1 bg-blue-600 text-white rounded text-xs font-semibold">Python Implementation</button>
+                        <button onclick="showCodeLang('cpp')" id="code-btn-cpp" class="px-3 py-1 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded text-xs font-semibold">C++ Engine Implementation</button>
+                    </div>
+                </div>
+
+                <!-- Python Code Display -->
+                <div id="code-container-py" class="relative">
+                    <button onclick="copyCode('py-code-text')" class="absolute top-3 right-3 bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs px-2.5 py-1 rounded border border-gray-700 z-10 transition">
+                        Copy Code
+                    </button>
+                    <pre class="bg-gray-950 p-4 rounded-xl text-xs font-mono text-emerald-400 overflow-x-auto border border-gray-800 max-h-[500px] leading-relaxed"><code id="py-code-text">import asyncio
+import json
+import time
+from collections import defaultdict
+
+# ==============================================================================
+# QUANTITATIVE TRADING SERVER & CLIENT IMPLEMENTATION IN PYTHON
+# ==============================================================================
+
+class Order:
+    def __init__(self, order_id, side, price, qty):
+        self.order_id = order_id
+        self.side = side  # 'BUY' or 'SELL'
+        self.price = float(price)
+        self.qty = float(qty)
+        self.timestamp = time.time()
+
+class LimitOrderBook:
+    def __init__(self):
+        self.bids = []  # Highest price first
+        self.asks = []  # Lowest price first
+
+    def match_order(self, new_order):
+        trades = []
+        if new_order.side == 'BUY':
+            while self.asks and new_order.price >= self.asks[0].price and new_order.qty > 0:
+                best_ask = self.asks[0]
+                fill_qty = min(new_order.qty, best_ask.qty)
+                trades.append({
+                    'price': best_ask.price,
+                    'qty': fill_qty,
+                    'buyer': new_order.order_id,
+                    'seller': best_ask.order_id
+                })
+                new_order.qty -= fill_qty
+                best_ask.qty -= fill_qty
+                if best_ask.qty == 0:
+                    self.asks.pop(0)
+            if new_order.qty > 0:
+                self.bids.append(new_order)
+                self.bids.sort(key=lambda x: x.price, reverse=True)
+
+        elif new_order.side == 'SELL':
+            while self.bids and new_order.price <= self.bids[0].price and new_order.qty > 0:
+                best_bid = self.bids[0]
+                fill_qty = min(new_order.qty, best_bid.qty)
+                trades.append({
+                    'price': best_bid.price,
+                    'qty': fill_qty,
+                    'buyer': best_bid.order_id,
+                    'seller': new_order.order_id
+                })
+                new_order.qty -= fill_qty
+                best_bid.qty -= fill_qty
+                if best_bid.qty == 0:
+                    self.bids.pop(0)
+            if new_order.qty > 0:
+                self.asks.append(new_order)
+                self.asks.sort(key=lambda x: x.price)
+
+        return trades
+
+# TCP Server Engine Handler
+async def handle_client(reader, writer):
+    order_book = LimitOrderBook()
+    print("[SERVER] Quant Trading Engine Client Connected.")
+    while True:
+        data = await reader.readline()
+        if not data:
+            break
+        msg = json.loads(data.decode())
+        order = Order(msg['id'], msg['side'], msg['price'], msg['qty'])
+        
+        # Pre-Trade Risk Check
+        if order.qty > 50:
+            response = {"status": "REJECTED", "reason": "Max Order Size Exceeded"}
+        else:
+            trades = order_book.match_order(order)
+            response = {"status": "ACCEPTED", "trades": trades}
+            
+        writer.write((json.dumps(response) + "\n").encode())
+        await writer.drain()
+
+async def main():
+    server = await asyncio.start_server(handle_client, '127.0.0.1', 8888)
+    print("[SERVER] Trading Server listening on port 8888...")
+    async with server:
+        await server.serve_forever()
+
+if __name__ == "__main__":
+    asyncio.run(main())
+</code></pre>
+                </div>
+
+                <!-- C++ Code Display -->
+                <div id="code-container-cpp" class="hidden relative">
+                    <button onclick="copyCode('cpp-code-text')" class="absolute top-3 right-3 bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs px-2.5 py-1 rounded border border-gray-700 z-10 transition">
+                        Copy Code
+                    </button>
+                    <pre class="bg-gray-950 p-4 rounded-xl text-xs font-mono text-cyan-300 overflow-x-auto border border-gray-800 max-h-[500px] leading-relaxed"><code id="cpp-code-text">// ==============================================================================
+// HIGH PERFORMANCE C++ MATCHING ENGINE CORE (LIMIT ORDER BOOK)
+// ==============================================================================
+
+#include <iostream>
+#include <map>
+#include <list>
+#include <vector>
+#include <memory>
+#include <chrono>
+
+enum class Side { BUY, SELL };
+
+struct Order {
+    uint64_t id;
+    Side side;
+    double price;
+    uint32_t qty;
+};
+
+struct ExecutionReport {
+    uint64_t buy_id;
+    uint64_t sell_id;
+    double price;
+    uint32_t qty;
+};
+
+class MatchingEngine {
+private:
+    // Bids: Sorted Descending by Price
+    std::map<double, std::list<Order>, std::greater<double>> bids;
+    // Asks: Sorted Ascending by Price
+    std::map<double, std::list<Order>, std::less<double>> asks;
+
+public:
+    std::vector<ExecutionReport> process_order(Order order) {
+        std::vector<ExecutionReport> executions;
+
+        if (order.side == Side::BUY) {
+            auto it = asks.begin();
+            while (it != asks.end() && order.price >= it->first && order.qty > 0) {
+                auto& order_list = it->second;
+                while (!order_list.empty() && order.qty > 0) {
+                    auto& best_ask = order_list.front();
+                    uint32_t fill_qty = std::min(order.qty, best_ask.qty);
+
+                    executions.push_back({order.id, best_ask.id, best_ask.price, fill_qty});
+
+                    order.qty -= fill_qty;
+                    best_ask.qty -= fill_qty;
+
+                    if (best_ask.qty == 0) {
+                        order_list.pop_front();
+                    }
+                }
+                if (order_list.empty()) {
+                    it = asks.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            if (order.qty > 0) {
+                bids[order.price].push_back(order);
+            }
+        } 
+        else { // Side::SELL
+            auto it = bids.begin();
+            while (it != bids.end() && order.price <= it->first && order.qty > 0) {
+                auto& order_list = it->second;
+                while (!order_list.empty() && order.qty > 0) {
+                    auto& best_bid = order_list.front();
+                    uint32_t fill_qty = std::min(order.qty, best_bid.qty);
+
+                    executions.push_back({best_bid.id, order.id, best_bid.price, fill_qty});
+
+                    order.qty -= fill_qty;
+                    best_bid.qty -= fill_qty;
+
+                    if (best_bid.qty == 0) {
+                        order_list.pop_front();
+                    }
+                }
+                if (order_list.empty()) {
+                    it = bids.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            if (order.qty > 0) {
+                asks[order.price].push_back(order);
+            }
+        }
+
+        return executions;
+    }
+};
+
+int main() {
+    MatchingEngine engine;
+    std::cout << "[CPP ENGINE] Core Order Book initialized." << std::endl;
+    return 0;
+}
+</code></pre>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <script>
+        // ==============================================================================
+        // CORE SIMULATION STATE & MATCHING ENGINE LOGIC
+        // ==============================================================================
+
+        let state = {
+            midPrice: 65240.00,
+            spread: 0.50,
+            simRunning: true,
+            simSpeed: 500, // ms interval
+            manualOrderSide: 'BUY',
+            
+            // Client Quant Position & PnL Tracking
+            clientPos: 0.0,
+            realizedPnL: 0.0,
+            totalTradesCount: 0,
+            activeAlgo: 'NONE', // 'MARKET_MAKER', 'MOMENTUM', 'MEAN_REVERSION', 'VWAP_SLICER'
+
+            // Order Book Data Structures
+            // Asks: [{ price, qty, id }], sorted ascending
+            // Bids: [{ price, qty, id }], sorted descending
+            asks: [],
+            bids: [],
+
+            // Price History for Chart
+            priceHistory: [],
+            vwapHistory: [],
+            labels: [],
+            cumulativeVolume: 0,
+            cumulativePriceVolume: 0
+        };
+
+        let chart = null;
+        let simInterval = null;
+        let globalOrderId = 1000;
+
+        // Initialize Application
+        window.onload = function () {
+            initChart();
+            seedOrderBook();
+            renderOrderBook();
+            startSimulation();
+            logProtocol("SYSTEM", "Client-Server WebSocket TCP Gateway initialized. Listening at ws://127.0.0.1:8888");
+        };
+
+        // Seed initial L2 order depth
+        function seedOrderBook() {
+            state.asks = [];
+            state.bids = [];
+            
+            let baseMid = state.midPrice;
+            
+            // 6 Ask levels above mid
+            for (let i = 1; i <= 6; i++) {
+                let p = Number((baseMid + i * 0.50).toFixed(2));
+                let q = Number((Math.random() * 2.5 + 0.5).toFixed(2));
+                state.asks.push({ price: p, qty: q, id: globalOrderId++ });
+            }
+            state.asks.sort((a, b) => a.price - b.price);
+
+            // 6 Bid levels below mid
+            for (let i = 1; i <= 6; i++) {
+                let p = Number((baseMid - i * 0.50).toFixed(2));
+                let q = Number((Math.random() * 2.5 + 0.5).toFixed(2));
+                state.bids.push({ price: p, qty: q, id: globalOrderId++ });
+            }
+            state.bids.sort((a, b) => b.price - a.price);
+        }
+
+        function initChart() {
+            const ctx = document.getElementById('marketChart').getContext('2d');
+            
+            // Pre-fill initial points
+            const now = new Date();
+            for (let i = 15; i >= 0; i--) {
+                const t = new Date(now.getTime() - i * 1000);
+                state.labels.push(t.toLocaleTimeString());
+                state.priceHistory.push(state.midPrice + (Math.random() - 0.5) * 2);
+                state.vwapHistory.push(state.midPrice);
+            }
+
+            chart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: state.labels,
+                    datasets: [
+                        {
+                            label: 'Mid Price',
+                            data: state.priceHistory,
+                            borderColor: '#06B6D4',
+                            borderWidth: 2,
+                            pointRadius: 0,
+                            tension: 0.1,
+                            fill: false
+                        },
+                        {
+                            label: 'VWAP',
+                            data: state.vwapHistory,
+                            borderColor: '#10B981',
+                            borderWidth: 1.5,
+                            borderDash: [4, 4],
+                            pointRadius: 0,
+                            tension: 0.1,
+                            fill: false
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: false,
+                    scales: {
+                        x: {
+                            display: true,
+                            grid: { color: '#1F2937' },
+                            ticks: { color: '#6B7280', font: { size: 10 } }
+                        },
+                        y: {
+                            display: true,
+                            grid: { color: '#1F2937' },
+                            ticks: { color: '#6B7280', font: { size: 10 } }
+                        }
+                    },
+                    plugins: {
+                        legend: { display: false }
+                    }
+                }
+            });
+        }
+
+        // Core Server Execution Logic: Process incoming client order
+        function processClientOrder(order) {
+            let startLatency = performance.now();
+            let trades = [];
+
+            // 1. PRE-TRADE RISK ENGINE CHECK
+            if (order.qty > 10.0) {
+                logProtocol("SERVER_RISK", `ORDER REJECTED [ID:${order.id}]: Exceeds Max Size Limit (10 BTC)`);
+                return { status: "REJECTED", reason: "Max size limit exceeded" };
+            }
+
+            // Check Price Collar (&plusmn; 5% from Mid)
+            if (Math.abs(order.price - state.midPrice) / state.midPrice > 0.05 && order.type === 'LIMIT') {
+                logProtocol("SERVER_RISK", `ORDER REJECTED [ID:${order.id}]: Price Collar Breach (>5% from mid)`);
+                return { status: "REJECTED", reason: "Price collar breach" };
+            }
+
+            // 2. MATCHING ENGINE MATCHING PROCESS (Price-Time Priority)
+            if (order.side === 'BUY') {
+                if (order.type === 'MARKET') {
+                    order.price = 999999.0; // Fill at best asks
+                }
+
+                while (state.asks.length > 0 && order.price >= state.asks[0].price && order.qty > 0) {
+                    let bestAsk = state.asks[0];
+                    let fillQty = Math.min(order.qty, bestAsk.qty);
+                    let fillPrice = bestAsk.price;
+
+                    trades.push({
+                        price: fillPrice,
+                        qty: fillQty,
+                        buyer: order.clientName,
+                        seller: 'MARKET_MAKER_STACK'
+                    });
+
+                    order.qty -= fillQty;
+                    bestAsk.qty -= fillQty;
+
+                    if (bestAsk.qty <= 0.001) {
+                        state.asks.shift();
+                    }
+                }
+
+                if (order.qty > 0.001 && order.type === 'LIMIT') {
+                    // Rest remaining limit order on Bids book
+                    state.bids.push({ price: order.price, qty: order.qty, id: order.id });
+                    state.bids.sort((a, b) => b.price - a.price);
+                }
+            } 
+            else if (order.side === 'SELL') {
+                if (order.type === 'MARKET') {
+                    order.price = 0.0; // Fill at best bids
+                }
+
+                while (state.bids.length > 0 && order.price <= state.bids[0].price && order.qty > 0) {
+                    let bestBid = state.bids[0];
+                    let fillQty = Math.min(order.qty, bestBid.qty);
+                    let fillPrice = bestBid.price;
+
+                    trades.push({
+                        price: fillPrice,
+                        qty: fillQty,
+                        buyer: 'MARKET_MAKER_STACK',
+                        seller: order.clientName
+                    });
+
+                    order.qty -= fillQty;
+                    bestBid.qty -= fillQty;
+
+                    if (bestBid.qty <= 0.001) {
+                        state.bids.shift();
+                    }
+                }
+
+                if (order.qty > 0.001 && order.type === 'LIMIT') {
+                    // Rest remaining limit order on Asks book
+                    state.asks.push({ price: order.price, qty: order.qty, id: order.id });
+                    state.asks.sort((a, b) => a.price - b.price);
+                }
+            }
+
+            // Calculate End-to-End Latency
+            let latencyMicros = Math.floor((performance.now() - startLatency) * 1000) + Math.floor(Math.random() * 50 + 80);
+            document.getElementById('latency-val').innerText = `${latencyMicros} μs`;
+
+            // Process Fills for Client Account
+            trades.forEach(t => {
+                state.totalTradesCount++;
+                state.cumulativeVolume += t.qty;
+                state.cumulativePriceVolume += (t.price * t.qty);
+
+                // Update Client Position
+                if (order.clientName.includes("Client") || order.clientName.includes("Algo")) {
+                    if (order.side === 'BUY') {
+                        state.clientPos += t.qty;
+                        state.realizedPnL -= (t.price * t.qty);
+                    } else {
+                        state.clientPos -= t.qty;
+                        state.realizedPnL += (t.price * t.qty);
+                    }
+                }
+
+                // Append Execution Stream Broadcast
+                addTradeToFeed(t, order.side);
+            });
+
+            updateMetricsDisplay();
+            renderOrderBook();
+            return { status: "ACCEPTED", trades: trades };
+        }
+
+        function updateMetricsDisplay() {
+            if (state.bids.length > 0 && state.asks.length > 0) {
+                state.midPrice = Number(((state.bids[0].price + state.asks[0].price) / 2).toFixed(2));
+                state.spread = Number((state.asks[0].price - state.bids[0].price).toFixed(2));
+            }
+
+            document.getElementById('mid-price-display').innerText = `$${state.midPrice.toLocaleString('en-US', {minimumFractionDigits: 2})}`;
+            document.getElementById('l2-mid-val').innerText = `$${state.midPrice.toFixed(2)}`;
+            document.getElementById('spread-display').innerText = `$${state.spread.toFixed(2)} (${((state.spread/state.midPrice)*100).toFixed(4)}%)`;
+            document.getElementById('l2-spread-val').innerText = `$${state.spread.toFixed(2)}`;
+            
+            let posText = `${state.clientPos.toFixed(2)} BTC`;
+            document.getElementById('client-pos-display').innerText = posText;
+
+            // Mark-to-market PnL calculation
+            let mtmPnL = state.realizedPnL + (state.clientPos * state.midPrice);
+            let pnlEl = document.getElementById('client-pnl-display');
+            pnlEl.innerText = `${mtmPnL >= 0 ? '+' : ''}$${mtmPnL.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+            pnlEl.className = `text-base font-mono font-bold ${mtmPnL >= 0 ? 'text-emerald-400' : 'text-rose-400'} mt-0.5`;
+
+            document.getElementById('order-count-display').innerText = `${state.totalTradesCount} Trades`;
+            document.getElementById('order-price').value = state.midPrice.toFixed(2);
+        }
+
+        function renderOrderBook() {
+            const asksContainer = document.getElementById('orderbook-asks');
+            const bidsContainer = document.getElementById('orderbook-bids');
+
+            asksContainer.innerHTML = '';
+            bidsContainer.innerHTML = '';
+
+            // Top 6 Asks (Rendered in reverse order so lowest ask is closest to spread)
+            let topAsks = state.asks.slice(0, 6).reverse();
+            let maxAskQty = Math.max(...topAsks.map(a => a.qty), 1.0);
+            
+            topAsks.forEach(ask => {
+                let depthPct = Math.min((ask.qty / maxAskQty) * 100, 100);
+                let row = document.createElement('div');
+                row.className = 'grid grid-cols-3 relative px-2 py-0.5 rounded hover:bg-rose-900/20 cursor-pointer text-rose-400';
+                row.innerHTML = `
+                    <div class="absolute right-0 top-0 bottom-0 bg-rose-950/40 z-0" style="width: ${depthPct}%"></div>
+                    <span class="z-10 font-bold">$${ask.price.toFixed(2)}</span>
+                    <span class="z-10 text-right text-gray-200">${ask.qty.toFixed(2)}</span>
+                    <span class="z-10 text-right text-gray-400">${(ask.price * ask.qty).toFixed(0)}</span>
+                `;
+                asksContainer.appendChild(row);
+            });
+
+            // Top 6 Bids
+            let topBids = state.bids.slice(0, 6);
+            let maxBidQty = Math.max(...topBids.map(b => b.qty), 1.0);
+
+            topBids.forEach(bid => {
+                let depthPct = Math.min((bid.qty / maxBidQty) * 100, 100);
+                let row = document.createElement('div');
+                row.className = 'grid grid-cols-3 relative px-2 py-0.5 rounded hover:bg-emerald-900/20 cursor-pointer text-emerald-400';
+                row.innerHTML = `
+                    <div class="absolute right-0 top-0 bottom-0 bg-emerald-950/40 z-0" style="width: ${depthPct}%"></div>
+                    <span class="z-10 font-bold">$${bid.price.toFixed(2)}</span>
+                    <span class="z-10 text-right text-gray-200">${bid.qty.toFixed(2)}</span>
+                    <span class="z-10 text-right text-gray-400">${(bid.price * bid.qty).toFixed(0)}</span>
+                `;
+                bidsContainer.appendChild(row);
+            });
+        }
+
+        function startSimulation() {
+            if (simInterval) clearInterval(simInterval);
+            simInterval = setInterval(() => {
+                if (!state.simRunning) return;
+
+                // 1. Random Walk Price Noise Generator
+                let delta = (Math.random() - 0.495) * 1.5;
+                state.midPrice = Number((state.midPrice + delta).toFixed(2));
+
+                // Maintain Order Book Depth liquidity
+                seedOrderBook();
+
+                // 2. Trigger Active Quantitative Strategy Client
+                runActiveStrategy();
+
+                // 3. Update Real-Time Chart Data
+                let nowTime = new Date().toLocaleTimeString();
+                state.labels.push(nowTime);
+                state.priceHistory.push(state.midPrice);
+
+                let currentVWAP = state.cumulativeVolume > 0 
+                    ? (state.cumulativePriceVolume / state.cumulativeVolume) 
+                    : state.midPrice;
+                state.vwapHistory.push(currentVWAP);
+
+                if (state.labels.length > 25) {
+                    state.labels.shift();
+                    state.priceHistory.shift();
+                    state.vwapHistory.shift();
+                }
+
+                chart.update('none');
+                updateMetricsDisplay();
+
+            }, state.simSpeed);
+        }
+
+        function runActiveStrategy() {
+            if (state.activeAlgo === 'NONE') return;
+
+            if (state.activeAlgo === 'MARKET_MAKER') {
+                // Posts both BUY Limit at Best Bid and SELL Limit at Best Ask
+                let buyOrder = {
+                    id: globalOrderId++,
+                    clientName: 'Algo_MM_Client',
+                    side: 'BUY',
+                    type: 'LIMIT',
+                    price: state.bids[0].price,
+                    qty: 0.5
+                };
+                let sellOrder = {
+                    id: globalOrderId++,
+                    clientName: 'Algo_MM_Client',
+                    side: 'SELL',
+                    type: 'LIMIT',
+                    price: state.asks[0].price,
+                    qty: 0.5
+                };
+                logProtocol("CLIENT_ALGO", `[MM Strategy] Submitting Dual Quotes: BID $${buyOrder.price} | ASK $${sellOrder.price}`);
+                processClientOrder(buyOrder);
+                processClientOrder(sellOrder);
+            }
+            else if (state.activeAlgo === 'MOMENTUM') {
+                // SMA Cross Strategy
+                if (state.priceHistory.length >= 5) {
+                    let recentPrices = state.priceHistory.slice(-5);
+                    let avg = recentPrices.reduce((a, b) => a + b, 0) / recentPrices.length;
+                    
+                    if (state.midPrice > avg + 0.5) {
+                        let momOrder = {
+                            id: globalOrderId++,
+                            clientName: 'Algo_Momentum_Client',
+                            side: 'BUY',
+                            type: 'MARKET',
+                            price: 0,
+                            qty: 1.0
+                        };
+                        logProtocol("CLIENT_ALGO", `[Momentum Algo] Bullish Breakout Detected! Submitting MARKET BUY 1.0 BTC`);
+                        processClientOrder(momOrder);
+                    } else if (state.midPrice < avg - 0.5) {
+                        let momOrder = {
+                            id: globalOrderId++,
+                            clientName: 'Algo_Momentum_Client',
+                            side: 'SELL',
+                            type: 'MARKET',
+                            price: 0,
+                            qty: 1.0
+                        };
+                        logProtocol("CLIENT_ALGO", `[Momentum Algo] Bearish Breakdown! Submitting MARKET SELL 1.0 BTC`);
+                        processClientOrder(momOrder);
+                    }
+                }
+            }
+            else if (state.activeAlgo === 'MEAN_REVERSION') {
+                // Stat-Arb strategy based on price deviation
+                let len = state.priceHistory.length;
+                if (len >= 10) {
+                    let slice = state.priceHistory.slice(-10);
+                    let mean = slice.reduce((a,b)=>a+b,0) / 10;
+                    if (state.midPrice < mean - 2.0) {
+                        let mrOrder = { id: globalOrderId++, clientName: 'Algo_MeanRev', side: 'BUY', type: 'LIMIT', price: state.asks[0].price, qty: 0.8 };
+                        logProtocol("CLIENT_ALGO", `[Mean Reversion] Oversold Deviation Detected. BUY Limit @ $${mrOrder.price}`);
+                        processClientOrder(mrOrder);
+                    } else if (state.midPrice > mean + 2.0) {
+                        let mrOrder = { id: globalOrderId++, clientName: 'Algo_MeanRev', side: 'SELL', type: 'LIMIT', price: state.bids[0].price, qty: 0.8 };
+                        logProtocol("CLIENT_ALGO", `[Mean Reversion] Overbought Deviation. SELL Limit @ $${mrOrder.price}`);
+                        processClientOrder(mrOrder);
+                    }
+                }
+            }
+            else if (state.activeAlgo === 'VWAP_SLICER') {
+                // Slices small child order
+                let vwapChild = { id: globalOrderId++, clientName: 'Algo_VWAP_Slicer', side: 'BUY', type: 'LIMIT', price: state.asks[0].price, qty: 0.2 };
+                logProtocol("CLIENT_ALGO", `[VWAP Slicer] Executing Child Slice 0.2 BTC @ $${vwapChild.price}`);
+                processClientOrder(vwapChild);
+            }
+        }
+
+        function setOrderSide(side) {
+            state.manualOrderSide = side;
+        }
+
+        function handleManualOrder(e) {
+            e.preventDefault();
+            let type = document.getElementById('order-type').value;
+            let qty = parseFloat(document.getElementById('order-qty').value);
+            let price = parseFloat(document.getElementById('order-price').value);
+
+            let newOrder = {
+                id: globalOrderId++,
+                clientName: 'Manual_Client_Trader',
+                side: state.manualOrderSide,
+                type: type,
+                price: price,
+                qty: qty
+            };
+
+            logProtocol("CLIENT_GATEWAY", `New Order Request Sent: ${newOrder.side} ${newOrder.qty} BTC @ ${type === 'LIMIT' ? '$' + newOrder.price : 'MARKET'}`);
+            let res = processClientOrder(newOrder);
+
+            if (res.status === "ACCEPTED") {
+                logProtocol("CLIENT_GATEWAY", `Server Executed Order [ID:${newOrder.id}] successfully.`);
+            }
+        }
+
+        function toggleLimitPriceInput() {
+            let type = document.getElementById('order-type').value;
+            let container = document.getElementById('price-input-container');
+            if (type === 'MARKET') {
+                container.style.opacity = '0.4';
+                document.getElementById('order-price').disabled = true;
+            } else {
+                container.style.opacity = '1.0';
+                document.getElementById('order-price').disabled = false;
+            }
+        }
+
+        function activateAlgo(algoName) {
+            state.activeAlgo = algoName;
+            let pill = document.getElementById('algo-status-pill');
+            pill.innerText = `Algo Active: ${algoName}`;
+            pill.className = "text-[10px] px-2 py-0.5 rounded-full bg-cyan-900/80 text-cyan-300 border border-cyan-700 font-bold animate-pulse";
+            logProtocol("CLIENT_ALGO", `Switched Quant Strategy Client to: ${algoName}`);
+        }
+
+        function addTradeToFeed(trade, side) {
+            const feed = document.getElementById('trade-feed');
+            let item = document.createElement('div');
+            let isBuy = side === 'BUY';
+            item.className = `flex justify-between items-center py-1 px-2 rounded bg-gray-900/80 border-l-2 ${isBuy ? 'border-emerald-500 text-emerald-400' : 'border-rose-500 text-rose-400'}`;
+            item.innerHTML = `
+                <span class="font-bold">${side} ${trade.qty.toFixed(2)} BTC @ $${trade.price.toFixed(2)}</span>
+                <span class="text-[10px] text-gray-400">${trade.buyer} &harr; ${trade.seller}</span>
+            `;
+            feed.insertBefore(item, feed.firstChild);
+            if (feed.children.length > 30) feed.removeChild(feed.lastChild);
+        }
+
+        function logProtocol(source, msg) {
+            const log = document.getElementById('protocol-log');
+            let item = document.createElement('div');
+            let timeStr = new Date().toISOString().substring(11, 23);
+            item.innerHTML = `<span class="text-gray-500">[${timeStr}]</span> <strong class="text-cyan-400">[${source}]</strong> ${msg}`;
+            log.insertBefore(item, log.firstChild);
+            if (log.children.length > 30) log.removeChild(log.lastChild);
+        }
+
+        function toggleSimulation() {
+            state.simRunning = !state.simRunning;
+            const btnText = document.getElementById('sim-btn-text');
+            const statusDot = document.getElementById('server-status-dot');
+            const statusText = document.getElementById('server-status-text');
+
+            if (state.simRunning) {
+                btnText.innerText = "Pause Simulation";
+                statusDot.className = "w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse";
+                statusText.innerText = "SERVER MATCHING ENGINE: ONLINE";
+                statusText.className = "text-xs font-semibold text-emerald-400";
+            } else {
+                btnText.innerText = "Resume Simulation";
+                statusDot.className = "w-2.5 h-2.5 rounded-full bg-amber-500";
+                statusText.innerText = "SERVER MATCHING ENGINE: PAUSED";
+                statusText.className = "text-xs font-semibold text-amber-400";
+            }
+        }
+
+        function setSimSpeed(val) {
+            state.simSpeed = parseInt(val);
+            startSimulation();
+            logProtocol("SYSTEM", `Simulation Engine Speed Updated: ${val}ms ticks`);
+        }
+
+        function resetSimulation() {
+            state.clientPos = 0.0;
+            state.realizedPnL = 0.0;
+            state.totalTradesCount = 0;
+            state.activeAlgo = 'NONE';
+            document.getElementById('algo-status-pill').innerText = 'Algo: Idle';
+            document.getElementById('algo-status-pill').className = 'text-[10px] px-2 py-0.5 rounded-full bg-gray-800 text-gray-400 border border-gray-700';
+            seedOrderBook();
+            updateMetricsDisplay();
+            renderOrderBook();
+            logProtocol("SYSTEM", "Reset Simulation State & Client Portfolio.");
+        }
+
+        function switchTab(tabName) {
+            ['terminal', 'architecture', 'strategies', 'code'].forEach(t => {
+                document.getElementById(`view-${t}`).classList.add('hidden');
+                let btn = document.getElementById(`tab-btn-${t}`);
+                btn.className = "px-4 py-1.5 rounded-md font-medium text-xs sm:text-sm text-gray-400 hover:text-white hover:bg-gray-800 transition flex items-center gap-2";
+            });
+
+            document.getElementById(`view-${tabName}`).classList.remove('hidden');
+            let activeBtn = document.getElementById(`tab-btn-${tabName}`);
+            activeBtn.className = "px-4 py-1.5 rounded-md font-medium text-xs sm:text-sm bg-blue-600 text-white shadow-sm transition flex items-center gap-2";
+        }
+
+        function showCodeLang(lang) {
+            if (lang === 'py') {
+                document.getElementById('code-container-py').classList.remove('hidden');
+                document.getElementById('code-container-cpp').classList.add('hidden');
+                document.getElementById('code-btn-py').className = "px-3 py-1 bg-blue-600 text-white rounded text-xs font-semibold";
+                document.getElementById('code-btn-cpp').className = "px-3 py-1 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded text-xs font-semibold";
+            } else {
+                document.getElementById('code-container-py').classList.add('hidden');
+                document.getElementById('code-container-cpp').classList.remove('hidden');
+                document.getElementById('code-btn-py').className = "px-3 py-1 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded text-xs font-semibold";
+                document.getElementById('code-btn-cpp').className = "px-3 py-1 bg-blue-600 text-white rounded text-xs font-semibold";
+            }
+        }
+
+        function copyCode(elementId) {
+            let text = document.getElementById(elementId).innerText;
+            let tempTextArea = document.createElement('textarea');
+            tempTextArea.value = text;
+            document.body.appendChild(tempTextArea);
+            tempTextArea.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempTextArea);
+            alert('Source code copied to clipboard!');
+        }
+    </script>
+</body>
+</html>
